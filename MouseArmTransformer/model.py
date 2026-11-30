@@ -46,62 +46,18 @@ class SimpleTransformer(nn.Module):
                  output_scale=1.0):
         super(SimpleTransformer, self).__init__()
         self.num_joints = num_joints
-        in_dim = 2 * num_joints
-        if d_model is None:
-            d_model = in_dim
-        if nhead is None:
-            nhead = num_joints // 4
-        if not input_proj and d_model != in_dim:
-            raise ValueError(f"d_model={d_model} needs input_proj=True (input width is {in_dim}).")
-        self._config = dict(num_joints=num_joints,
-                            d_model=d_model,
-                            nhead=nhead,
-                            num_layers=num_layers,
-                            dim_feedforward=dim_feedforward,
-                            dropout=dropout,
-                            input_proj=input_proj,
-                            pos_encoding=pos_encoding,
-                            max_seq_length=max_seq_length,
-                            image_size=None if image_size is None else [float(v) for v in image_size],
-                            output_norm=output_norm,
-                            output_scale=float(output_scale))
-        self.image_size = self._config["image_size"]
-        self.output_scale = float(output_scale)
-
-        # Optional layers are only created when used, so the default model's parameters are
-        # exactly the published ones.
-        if input_proj:
-            self.proj = nn.Linear(in_dim, d_model)
-        if pos_encoding:
-            self.pos = nn.Parameter(0.02 * torch.randn(max_seq_length, d_model))
-        self.transformer = nn.TransformerEncoder(nn.TransformerEncoderLayer(d_model=d_model,
-                                                                            nhead=nhead,
-                                                                            dim_feedforward=dim_feedforward,
-                                                                            dropout=dropout,
+        self.transformer = nn.TransformerEncoder(nn.TransformerEncoderLayer(d_model=2 * self.num_joints,
+                                                                            nhead=(num_joints // 4),
                                                                             batch_first=True),
-                                                 num_layers=num_layers)
-        self.fc = nn.Linear(d_model, 3 * self.num_joints)
-        if output_norm:
-            self.register_buffer("output_mean", torch.zeros(num_joints, 3))
-
-    def model_config(self):
-        """Constructor arguments of this model (JSON-serialisable)."""
-        return dict(self._config)
-
-    def scale_input(self, x):
-        """Centre pixel coordinates on the image and divide by a third of its width."""
-        w, h = self.image_size
-        offset = x.new_tensor([w / 2, h / 2])
-        return (x - offset) / (w / 3)
+                                                 num_layers=2)
+        self.fc = nn.Linear(2 * self.num_joints, 3 * self.num_joints)
 
     def forward(self, x):
         """Lift a batch of windows of 2D keypoints to 3D.
 
-        x: (batch, time, joints, 2) in pixels. Returns (batch, time, joints, 3). Attention
-        runs over the time steps of each window; windows in a batch are independent.
+        x: (batch, time, joints, 2). Returns (batch, time, joints, 3). Attention runs over
+        the time steps of each window; windows in a batch are independent.
         """
-        if self.image_size is not None:
-            x = self.scale_input(x)
         x = rearrange(x, "b t j c -> b t (j c)")
         if hasattr(self, "proj"):
             x = self.proj(x)
